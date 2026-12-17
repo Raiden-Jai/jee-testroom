@@ -21,6 +21,8 @@ for(let n=0;n<papers.length;n++){
 }
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1',
+ moon:'M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z',
  user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
  list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
@@ -42,13 +44,13 @@ const paths={
 const icon=k=>`<svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="${k==='play'?'currentColor':'none'}" stroke="currentColor" stroke-width="${k==='pause'?3:1.8}" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`;
 const brand=`<div class="brand"><span class="logo"><svg viewBox="0 0 30 30" fill="white"><path d="M4 6h23l-3 5H1zm7 7h7l-6 12H5zm9 0h5l-6 12h-5z"/></svg></span><span>Testroom</span></div>`;
 const btn=(act,label,cls='',title='')=>`<button type="button" data-act="${act}" class="${cls}" ${title?`title="${title}" aria-label="${title}"`:''}>${label}</button>`;
-const header=()=>`<header><div class="nav">${brand}<span class="sep"></span><b>JEE Main</b><div class="grow"></div>${btn('help',icon('info')+'<span class="hide-xs">Instructions</span>','plain','Instructions')}<span class="avatar" aria-label="Candidate">${icon('user')}</span></div></header>`;
+const header=()=>`<header><div class="nav">${brand}<span class="sep"></span><b>JEE Main</b><div class="grow"></div>${btn('help',icon('info')+'<span class="hide-xs">Instructions</span>','plain','Instructions')}${btn('theme',themeIcon(),'plain','Switch colour theme')}${btn('account',icon('user')+(user?'Account':'Sign in'),'blue')}</div></header>`;
 const pad=x=>String(x).padStart(2,'0');
 const clock=ms=>{let t=Math.max(0,Math.ceil(ms/1000));return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(pad).join(':')};
 const elapsed=ms=>clock(ms).replace(/^00:/,'');
 const date=ts=>new Date(ts).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});
 const statuses={unseen:'Not visited',blank:'Not answered',answered:'Answered',mark:'Marked for review',both:'Answered & marked for review'};
-const storeKey='testroom:v1:';
+let storeKey='testroom:v1:';
 const get=(key,alt=null)=>{try{return JSON.parse(localStorage.getItem(storeKey+key))??alt}catch{return alt}};
 let warning=false,noticeTimeout;
 function toast(msg,sticky=false){
@@ -83,12 +85,12 @@ function instructions(idx){
  show(paper?esc(paper.title+' · '+paper.subtitle):'Instructions',`
  ${paper?`<p><b>${paper.minutes} min · ${paper.questions.length} questions · ${paper.questions.length*4} marks</b></p>`:''}
  <p>Each subject has Section A (single choice) and Section B (numerical). Choose one option or enter an integer. Use the palette to move between questions.</p>
- <p><b>+4</b> for correct, <b>−1</b> for incorrect, <b>0</b> for unanswered. Dropped MCQs earn everyone +4.</p>
+ <p><b>+4</b> for correct, <b>−1</b> for incorrect, <b>0</b> for unanswered. Dropped questions earn everyone +4.</p>
  ${legend()}
  <p><b>Save &amp; Next</b> records your answer. <b>Mark for Review &amp; Next</b> saves any selected answer and flags the question. Answered flags count towards your score.</p>
  <p>Leaving without saving discards the current edit. <b>Clear Response</b> removes an answer immediately. Save again to remove a flag.</p>
  <p>The clock continues across reloads and closed tabs. <b>Pause</b> freezes it and hides the paper. At zero, only saved answers are submitted. Keep one tab open per paper.</p>
- <p class="small">English practice edition · Responses and history stay in this browser on this site.</p>`,paper?btn('close','Cancel')+btn('start:'+idx,'Begin exam '+icon('arrow'),'primary'):btn('close','Got it','primary'));
+ <p class="small">English practice edition · Guest results and paused papers stay in this browser. Signed-in results sync when connected.</p>`,paper?btn('close','Cancel')+btn('start:'+idx,'Begin exam '+icon('arrow'),'primary'):btn('close','Got it','primary'));
 }
 // Parametric wireframe on the paper cover. No external assets or animation.
 function drawCover(cv){
@@ -119,26 +121,102 @@ function drawCover(cv){
  ctx.beginPath();ctx.moveTo(x-5,y);ctx.lineTo(x+5,y);ctx.moveTo(x,y-5);ctx.lineTo(x,y+5);ctx.stroke()}
 }
 const observer=typeof ResizeObserver==='function'?new ResizeObserver(entries=>entries.forEach(e=>drawCover(e.target))):{observe:drawCover,disconnect(){}};
+
+let tab='papers',rev='wrong',revSub='All',search='',revisionRows=[],revisionPage=0;
 function home(){
  observer.disconnect();viewState='home';modal.close();run=null;readHistory();
- const cards=papers.map((pp,i)=>{
- const dr=get(activeKey(pp)),n=pp.questions.length;
- return `<article class="hero"><canvas aria-hidden="true"></canvas>
- <div class="label">${icon('file')} JEE Main · Paper 1</div>
- <h2>${esc(pp.title)} <span> / ${esc(pp.subtitle)}</span></h2>
- <div class="meta"><span>${icon('clock')}${pp.minutes} min</span><span>${icon('list')}${n} questions</span><span>${icon('target')}${n*4} marks</span></div>
- <div class="actions row wrap">${dr?btn('resume:'+i,icon('play')+'Resume exam')+btn('reset:'+i,'Restart','glass')+`<small style="color:white">${dr.paused?'Paused':'In progress'} · ${dr.items.filter(r=>r.saved).length} saved</small>`:btn('intro:'+i,'Start exam '+icon('arrow'))+btn('overview:'+i,'Paper details','glass')}</div></article>`;
+ const cards=papers.map((pp,i)=>({pp,i})).sort((a,b)=>a.pp.id.localeCompare(b.pp.id)).map(({pp,i})=>{
+ const dr=get(activeKey(pp)),n=pp.questions.length,attempts=historyList.filter(r=>r.paper===pp.id);
+ return `<article class="panel paper">
+ <div class="between"><span class="pill">${esc(pp.subtitle)}</span><small>${dr?(dr.paused?'Paused':'In progress'):attempts.length?`${attempts.length} submitted`:'Unattempted'}</small></div>
+ <h2>${esc(pp.title)}</h2>
+ <div class="small">${n} questions · ${pp.minutes} min · ${n*4} marks</div>
+ <div class="between bottom">${dr?btn('resume:'+i,icon('play')+'Resume','primary')+btn('reset:'+i,'Restart','plain'):btn('intro:'+i,(attempts.length?'Reattempt':'Start exam')+' '+icon('arrow'),'primary')+btn('overview:'+i,'Details','plain')}
+ </div>${dr?`<small>${dr.items.filter(x=>x.saved).length} saved · ${clock(pp.minutes*60000-dr.used)} at last save</small>`:attempts.length?`<small>Latest score · ${score(pp,attempts[0]).total} / ${4*n}</small>`:''}</article>`;
  }).join('');
- root.innerHTML=header()+`<main class="page"><h1>Practice papers</h1><p>Choose a JEE Main paper to attempt under timed conditions.</p>${packErrors.length?'<p class="bad">Check your paper data or duplicate IDs for '+esc(packErrors.join(', '))+'</p>':''}${cards}
- <div class="between history"><h2>Attempt history</h2>${historyList.length?btn('export',icon('dl')+'Export backup','plain blue'):''}</div>
- <section class="panel">${historyList.map((r,i)=>{
+ const count=papers.reduce((n,pp)=>n+pp.questions.length,0);
+ const tabs=[['papers','Papers','grid'],['history','History','history'],['revision','Revision','target']];
+ root.innerHTML=header()+`<main class="page library"><div class="between wrap">
+ <nav class="tabs">${tabs.map(([k,label,path])=>btn('tab:'+k,icon(path)+label,tab===k?'active':'')).join('')}</nav>
+ <div class="disk small">${icon('disk')}<span id="cloudState">${warning?'Storage unavailable':esc(cloudState)}</span></div></div>
+ ${packErrors.length?'<p class="bad">Check your paper data or duplicate IDs for '+esc(packErrors.join(', '))+'</p>':''}
+ ${tab==='papers'?`<article class="hero"><canvas aria-hidden="true"></canvas><div class="label">JEE Main · Paper 1</div><h2>Practice papers</h2>
+ <div class="meta"><span>${icon('file')}${papers.length} papers</span><span>${icon('list')}${count} questions</span><span>${icon('check')}${historyList.length} completed attempts</span></div></article>
+ <div class="shelf">${cards}</div>`:tab==='history'?`<div class="between history wrap"><h1>Attempt history</h1>${historyList.length?btn('export',icon('dl')+'Export backup','plain blue'):''}</div>
+ <section class="panel">${historyList.map(r=>{
  const pp=papers.find(x=>x.id===r.paper),s=pp?score(pp,r):null;
- return `<div class="histrow"><div><b>${esc(r.title)}</b><small>${date(r.finished)}</small></div><div><b>${s?s.total:r.total} / ${4*r.items.length}</b><small>Score</small></div><div class="hide-sm"><b>${clock(r.used)}</b><small>Time taken</small></div>${pp?btn('report:'+i,'Review '+icon('chev'),'blue'):'Paper unavailable'}</div>`;
- }).join('')||`<div class="empty"><div class="tile">${icon('history')}</div><div><h3>No attempts yet</h3><p class="sub">Your scores, topic analysis and worked solutions will appear here after submission.</p></div></div>`}</section>
- <div class="between foot"><span class="disk">${icon('disk')} ${warning?'Storage unavailable':'Saved in this browser on this site'}</span><div class="row">${btn('import',icon('up')+'Restore backup','plain')}${btn('about','Paper notes','plain')}</div></div></main>`;
+ return `<div class="histrow"><div><b>${esc(r.title)}</b><small>${date(r.finished)}</small></div><div><b>${s?s.total:r.total} / ${4*r.items.length}</b><small>Score</small></div><div class="hide-sm"><b>${clock(r.used)}</b><small>Time taken</small></div>${pp?btn('report:'+esc(r.id),'Review '+icon('chev'),'blue'):'Paper unavailable'}</div>`;
+ }).join('')||`<div class="empty"><div class="tile">${icon('history')}</div><div><h3>No attempts yet</h3><p class="sub">Submit a paper to see your scores, topic analysis and solutions here.</p></div></div>`}</section>`:
+ `<div class="between history wrap"><h1>Revision</h1><select aria-label="Revision subject" id="revSub">${['All',...new Set([...Object.values(window.formulas).map(x=>x.subject),...papers.flatMap(subjects)])].map(s=>`<option ${s===revSub?'selected':''} value="${esc(s)}">${s==='All'?'All subjects':esc(s)}</option>`).join('')}</select></div>
+ <input id="find" type="search" value="${esc(search)}" placeholder="Search chapters, concepts or formulas" aria-label="Search revision">
+ <div id="revision"></div>`}
+ <div class="between foot"><span>${user?'Paused papers stay on this device.':'Guest results stay in this browser.'}</span><div class="row">${btn('import',icon('up')+'Restore backup','plain')}${btn('about','Paper notes','plain')}</div></div></main>`;
+ if(tab==='revision')revision();
  document.querySelectorAll('canvas').forEach(c=>observer.observe(c));scrollTo(0,0)
 }
-
+function revision(){
+ const all=[],book=window.formulas;
+ const matches=(q,f)=> (revSub==='All'||q.subject===revSub)&&[q.subject,q.chapter,q.concept,f?.chapter,f?.concept,f?.formula].join(' ').toLowerCase().includes(search.trim().toLowerCase());
+ for(const r of historyList){
+ const pp=papers.find(x=>x.id===r.paper);if(!pp)continue;
+ for(const x of score(pp,r).rows)if(!x.q.dropped&&matches(x.q,book[x.q.topic]))all.push({...x,r});
+ }
+ const errors=all.filter(x=>x.status==='wrong'),groups=new Map();
+ for(const x of errors){
+ const key=x.q.subject+' / '+x.q.concept;
+ if(!groups.has(key))groups.set(key,[]);
+ groups.get(key).push(x)
+ }
+ const categories={wrong:['Errors',errors],concepts:['Mistaken concepts',[...groups.values()].sort((a,b)=>b.length-a.length)],formula:['Formulas',Object.values(book).filter(f=>matches(f,f))],slow:['Slow',all.filter(x=>x.slow)],skip:['Skipped',all.filter(x=>x.status==='skipped')],flags:['Flagged',all.filter(x=>x.flag)]};
+ const controls=Object.entries(categories).map(([k,[label,list]])=>btn('rev:'+k,label+' · '+list.length,k===rev?'primary':'')).join('');
+ const entry=x=>`<div class="between wrap revrow"><div class="grow"><b>${esc(x.q.concept)}</b><div class="small">${esc(x.q.subject)} · ${esc(x.q.chapter)} · Q${x.i+1}</div><div class="small">${esc(x.r.title)} · ${date(x.r.finished)}</div></div><span class="small">${elapsed(x.ms)} · ${esc(x.saved||'Blank')}</span>${btn('study:'+x.r.id+','+x.i,'Review '+icon('chev'),'blue')}</div>`;
+ const list=categories[rev][1],size=30,pages=Math.ceil(list.length/size);
+ revisionPage=Math.max(0,Math.min(revisionPage,pages-1));
+ const html=list.slice(revisionPage*size,(revisionPage+1)*size).map(x=>{
+ if(rev==='formula')return `<div class="revrow"><div class="small">${esc(x.subject)} · ${esc(x.chapter)}</div><h3>${esc(x.concept)}</h3><div class="formula">${format(x.formula.replaceAll(' • ','~'))}</div></div>`;
+ if(rev==='concepts'){
+ const q=x[0].q;
+ return `<details><summary><div class="grow"><b>${esc(q.concept)}</b><div class="small">${esc(q.subject)} · ${esc(q.chapter)}</div></div><span class="pill bad">${x.length} wrong</span>${icon('down')}</summary><div class="work">${format(book[q.topic]?.formula||q.steps[0])}</div>${x.map(entry).join('')}</details>`;
+ }
+ return entry(x);
+ }).join('');
+ $('#revision').innerHTML=`<div class="filters">${controls}</div><p class="small help">${rev==='formula'?'Key formulas and rules for the included topics.':rev==='concepts'?'Ranked by wrong answers across all attempts. Expand a concept to see its rule and review each error.':rev==='slow'?`Over ${elapsed(limit*1000)} on a question. Change the threshold in an attempt report.`:'All completed attempts, newest first. Dropped questions are excluded.'}</p>
+ <section class="panel">${html||`<div class="empty">${!historyList.length&&rev!=='formula'?'Submit a paper to build this list. You can browse Formulas now.':'No matches for this filter.'}</div>`}</section>
+ ${pages>1?`<div class="between foot">${revisionPage?btn('revpage:-1','Previous'):''}<small>Page ${revisionPage+1} of ${pages}</small>${revisionPage+1<pages?btn('revpage:1','Next'):''}</div>`:''}`;
+}
+const packs=new Map();
+function loadPack(code){
+ if(packs.has(code))return packs.get(code);
+ const task=new Promise((resolve,reject)=>{
+ const tag=document.createElement('script');
+ tag.src='scans'+code+'.js';
+ tag.onload=()=>window.scans[code+'q1']?resolve():reject(new Error('Incomplete paper'));
+ tag.onerror=()=>reject(new Error('Missing paper'));
+ document.head.appendChild(tag);
+ });
+ packs.set(code,task);task.catch(()=>packs.delete(code));return task
+}
+let waiting=0;
+async function launch(i,resume=false){
+ const pp=papers[i],code=pp.code;
+ if(!code||window.scans[code+'q1'])return start(i,resume);
+ const token=++waiting;
+ show('Loading paper','Downloading questions and diagrams…',btn('close','Cancel'));
+ try{await loadPack(code);if(token===waiting&&modal.open)start(i,resume)}
+ catch{if(token===waiting&&modal.open)show('Paper unavailable',`Check your connection and confirm that scans${code}.js is in the same folder as index.html.`,btn((resume?'resume:':'start:')+i,'Retry','primary'))}
+}
+function scan(id){
+ const code=id.slice(0,3);
+ return `<img loading="lazy" data-scan="${id}" class="scan" alt="${id[3]==='q'?'Question':'Worked solution'} ${id.slice(4)}">`;
+}
+function fillScans(){
+ const images=[...document.querySelectorAll('img[data-scan]:not([src])')];
+ if(!images.length)return;
+ const code=images[0].dataset.scan.slice(0,3);
+ const apply=()=>images.forEach(img=>{const src=window.scans[img.dataset.scan];if(src)img.src=src});
+ if(window.scans[code+'q1'])apply();
+ else loadPack(code).then(apply,()=>toast('Paper images unavailable. Reopen the report when connected.'));
+}
 
 const subjects=pp=>[...new Set(pp.questions.map(q=>q.subject))];
 const indices=sub=>p.questions.map((q,i)=>q.subject===sub?i:-1).filter(i=>i>=0);
@@ -154,6 +232,7 @@ function picture(url,desc){
  return `<img src="${esc(url)}" alt="${esc(desc)}">`
 }
 function stem(q){
+ if(q.scan)return `<div class="stem">${scan(q.scan)}${q.note?`<div class="note">${format(q.note)}</div>`:''}</div>`;
  let t=format(q.text);
  if(q.table)t=t.replace('{table}',`<table>${q.table.map(row=>'<tr>'+row.map((v,j)=>j?`<td>${esc(v)}</td>`:`<th>${esc(v)}</th>`).join('')+'</tr>').join('')}</table>`);
  if(q.matrix)t=t.replace('{matrix}',`<span class="matrix">${q.matrix.flat().map(v=>`<span>${esc(v)}</span>`).join('')}</span>`);
@@ -165,7 +244,7 @@ function choices(q,value,review=false){
  if(review)return '';
  return `<div class="num"><label for="number"><b>Numerical answer</b></label><input id="number" autocomplete="off" type="text" inputmode="numeric" value="${esc(value)}" placeholder="Enter an integer" maxlength="14"><div class="keys">${[1,2,3,4,5,6,7,8,9,'±',0,'⌫'].map(x=>btn('key:'+x,x)).join('')}</div><p class="small sub">Round to the nearest integer.</p></div>`;
  }
- return `<div class="options ${review?'static':''}">${q.options.map((opt,i)=>{
+ return `<div class="options ${q.scan&&!q.options[0]?'compact':''} ${review?'static':''}">${q.options.map((opt,i)=>{
  const key='ABCD'[i],chosen=value===key,good=q.answer.includes(key);
  const cls=review?(good?'correct':chosen&&!q.dropped?'incorrect':''):chosen?'chosen':'';
  const tag=review?'div':'label';
@@ -224,7 +303,7 @@ function exam(){
  ${btn('mark',icon('flag')+'Mark for Review &amp; Next','review')}${btn('next','Save &amp; Next '+icon('arrow'),'primary')}</div></main>
  <aside class="panel side"><div class="scroll">${palette()}</div><div class="submit border">${btn('submit','Submit exam','primary')}</div></aside></div></div>`;
  $('[data-act="previous"]').disabled=idx===0;
- updateDraft();if($('.current'))$('.current').scrollIntoView({block:'nearest'});
+ fillScans();updateDraft();if($('.current'))$('.current').scrollIntoView({block:'nearest'});
 }
 function updateDraft(){
  const dirty=run.draft!==item().saved;
@@ -258,7 +337,7 @@ function finish(auto){
  modal.close();run.finished=Date.now();run.auto=auto;run.total=score(p,run).total;
  memory[run.id]=run;
  if(put(resultKey(run.id),run)){try{localStorage.removeItem(storeKey+activeKey(p))}catch{}}
- readHistory();openReport(run)
+ readHistory();openReport(run);syncResults()
 }
 
 
@@ -298,7 +377,7 @@ function report(){
  const focus=[...topics.values()].filter(d=>d.points).sort((a,b)=>b.points-a.points||a.rows.length-b.rows.length);
  const attempted=s.correct+s.wrong;
  root.innerHTML=header()+`<main class="page">
- <div class="between wrap">${btn('home',icon('back')+'All papers','plain blue')}${btn('export',icon('dl')+'Export backup','plain')}</div>
+ <div class="between wrap">${btn('tab:'+tab,icon('back')+(tab==='revision'?'Revision':tab==='history'?'Attempt history':'All papers'),'plain blue')+(tab==='revision'?'':btn('tab:revision','Revision','plain blue'))}${btn('export',icon('dl')+'Export backup','plain')}</div>
  <h1 style="margin-top:16px">Attempt report</h1><p>${esc(run.title)} · ${date(run.finished)} · ${run.auto?'Time expired':'Submitted'} · ${clock(run.used)} used</p>
  <div class="summary"><section class="panel"><h2>Subject scores</h2>
  <div class="row breakdown"><div class="ring" role="img" aria-label="Overall score ${s.total} out of ${s.rows.length*4}" style="background:${total?`conic-gradient(${slices})`:'#dfe5f0'}"><div class="hole"><b>${s.total}</b><small>out of ${s.rows.length*4}</small></div></div>
@@ -323,9 +402,12 @@ function reviews(){
  $('#review').innerHTML=`<div class="filters">${Object.entries({all:'All',wrong:'Wrong',skipped:'Skipped',slow:'Slow',correct:'Correct',marked:'Flagged',bonus:'Dropped'}).map(([k,v])=>btn('filter:'+k,v+' · '+rows.filter(x=>matches(x,k)).length,k===filter?'primary':'')).join('')}</div>
  <section class="panel">${data.map(x=>`<details id="r${x.i}"><summary><b>Q${x.i+1}</b><div class="grow"><b>${esc(x.q.concept)}</b><div class="small">${esc(x.q.subject)} · ${esc(x.q.chapter)}</div></div>${x.flag?icon('flag'):''}<span class="small ${x.slow?'bad':''}">${x.slow?'Slow · ':''}${elapsed(x.ms)}</span><span class="pill ${x.status==='correct'?'ok':x.status==='wrong'?'bad':''}">${({wrong:'Wrong −1',skipped:'Skipped',bonus:'Dropped +4',correct:'Correct +4'})[x.status]}</span>${icon('down')}</summary><div class="work">${stem(x.q)}${choices(x.q,x.saved,true)}
  <div class="row wrap response"><span>Your answer <b>${esc(x.saved||'—')}</b></span><span>${x.q.dropped?'Full credit for everyone':'Accepted <b>'+esc(x.q.answer.join(' or '))+'</b>'}</span></div>
- <h3>${esc(x.q.concept)}</h3><ol>${x.q.steps.map(st=>`<li>${format(st)}</li>`).join('')}</ol>
+ <h3>${esc(x.q.concept)}</h3>
+ ${window.formulas[x.q.topic]&&!x.q.steps.includes(window.formulas[x.q.topic].formula)?`<p class="formula">${format(window.formulas[x.q.topic].formula)}</p>`:''}
+ <ol>${x.q.steps.map(st=>`<li>${format(st)}</li>`).join('')}</ol>
+ ${x.q.solutionScan?scan(x.q.solutionScan):''}
  ${x.slow?`<p class="small">You spent ${elapsed(x.ms)} here. Try solving again within ${elapsed(limit*1000)}, starting with step 1.</p>`:''}
- </div></details>`).join('')||'<div class="empty">No questions match this filter.</div>'}</section>`
+ </div></details>`).join('')||'<div class="empty">No questions match this filter.</div>'}</section>`;fillScans()
 }
 function exportHistory(){
  readHistory();
@@ -338,18 +420,18 @@ $('#upload').onchange=async e=>{
  const json=JSON.parse(await f.text());
  if(json.version!==1||!Array.isArray(json.attempts))throw Error();
  let n=0;
- for(const r of json.attempts){
- const pp=papers.find(pp=>pp.id===r?.paper);
- if(!pp||!Array.isArray(r.items)||r.items.length!==pp.questions.length||!Number.isFinite(r.finished)||!Number.isFinite(r.used)||!/^\d+-[a-z0-9]+$/.test(r.id)||!r.items.every(x=>Number.isFinite(x.ms)&&typeof x.saved==='string'))continue;
+ for(const raw of json.attempts){
+ const r=cleanAttempt(raw);if(!r)continue;
  if(!get(resultKey(r.id))&&put(resultKey(r.id),r))n++;
  }
- home();toast(n+' new attempts restored. Existing or unmatched attempts skipped.')
+ home();syncResults();toast(n+' new attempts restored. Existing or unmatched attempts skipped.')
  }catch{toast('Choose a valid Testroom results backup.')}
  e.target.value='';
 };
 
 
 document.addEventListener('input',e=>{
+ if(e.target.id==='find'){search=e.target.value;revisionPage=0;revision();return}
  if(viewState!=='exam')return;
  if(e.target.name==='answer'){run.draft=e.target.value;updateDraft()}
  if(e.target.id==='number'){
@@ -358,6 +440,7 @@ document.addEventListener('input',e=>{
  }
 });
 document.addEventListener('change',e=>{
+ if(e.target.id==='revSub'){revSub=e.target.value;revisionPage=0;revision();return}
  if(e.target.id==='limit'){limit=+e.target.value;put('limit',limit);report()}
  if(e.target.id==='subject'){subjectFilter=e.target.value;reviews()}
 });
@@ -365,19 +448,34 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]');if(!el)return;
  const [cmd,a]=el.dataset.act.split(':'),i=Number(a);
  if(viewState==='exam'&&!tick())return;
- switch(cmd){
- case 'home':home();break;
- case 'close':modal.close();break;
+switch(cmd){
+ case 'tab':tab=a;home();break;
+ case 'rev':rev=a;revisionPage=0;revision();break;
+ case 'revpage':revisionPage+=i;revision();scrollTo(0,0);break;
+ case 'study':{
+ const [id,index]=a.split(','),r=historyList.find(r=>r.id===id);
+ if(r){openReport(r);const el=$('#r'+index);el.open=true;el.scrollIntoView({block:'start'})}break}
+ case 'theme':changeTheme();break;
+ case 'account':account();break;
+ case 'signin':case 'signup':authDialog(cmd);break;
+ case 'resetpw':authDialog('reset');break;
+ case 'logout':client.auth.signOut({scope:'local'}).then(({error})=>{if(error)toast(error.message);else modal.close()}).catch(()=>toast('Sign-out failed. Check your connection.'));break;
+ case 'google':client.auth.signInWithOAuth({provider:'google',options:{redirectTo:redirect()}}).then(({error})=>{if(error)authMessage(error.message)}).catch(()=>authMessage('Google sign-in failed.'));break;
+ case 'copyguest':if(user){for(const r of guests()){memory[r.id]=r;put(resultKey(r.id),r)}home();syncResults()}break;
+ case 'sync':modal.close();syncResults();break;
+
+ case 'home':tab='papers';home();break;
+ case 'close':waiting++;modal.close();break;
  case 'help':instructions();break;
  case 'intro':instructions(i);break;
- case 'start':start(i);break;
- case 'resume':start(i,true);break;
+ case 'start':launch(i);break;
+ case 'resume':launch(i,true);break;
  case 'reset':show('Restart paper?','This discards the current attempt. Completed scores are kept.',btn('close','Cancel')+btn('discard:'+i,'Discard and restart','primary'));break;
  case 'discard':localStorage.removeItem(storeKey+activeKey(papers[i]));instructions(i);break;
  case 'overview':{
  const pp=papers[i];
  show(esc(pp.title+' · '+pp.subtitle),`<p>${pp.minutes} minutes · English · ${pp.questions.length*4} marks</p><br><table style="width:100%"><tr><th>Subject</th><th>MCQ</th><th>Numerical</th></tr>${subjects(pp).map(s=>{const qs=pp.questions.filter(q=>q.subject===s);return `<tr><td>${esc(s)}</td><td>${qs.filter(isMC).length}</td><td>${qs.filter(q=>!isMC(q)).length}</td></tr>`}).join('')}</table><br><p>+4 correct · −1 incorrect · 0 unanswered</p>`,btn('intro:'+i,'Read instructions','primary'));break}
- case 'about':show('Paper notes',`<p>This is an independent English practice edition. The January 23 Shift 2 paper follows the supplied eSaral PDF order, with retyped questions, condensed wording and original diagrams where needed.</p><p>Scoring uses the supplied solutions with corrections for dropped and multiple-accepted questions from the NTA final key. Full details appear after submission.</p><p>History is local to the browser and site address. Use Export backup before clearing data or switching devices. Keep the same paper IDs when adding new papers.</p>`,btn('close','Done','primary'));break;
+ case 'about':show('Paper notes',`<p>Independent English practice edition. The 23 January Shift 2 paper is typeset. The eight additional shifts use question and solution extracts from the supplied eSaral PDFs. Some lines are clipped in the source, and some explanations are brief.</p><p>24 January Shift 2 Q64 has restored choices and 28 January Shift 2 Q67 is reconstructed. Scores use practice keys with corrections for dropped and multi-answer items. See README.md for details.</p><p>Sign in to sync submitted attempts. Export backups from History. Paused attempts stay in this browser.</p>`,btn('close','Done','primary'));break;
  case 'pause':run.paused=true;saveRun();pausedView();break;
  case 'continue':run.last=Date.now();run.paused=false;saveRun();exam();break;
  case 'go':go(i);break;
@@ -396,12 +494,12 @@ document.addEventListener('click',e=>{
  else v+=a;
  $('#number').value=run.draft=v.slice(0,14);updateDraft();break}
  case 'palette':show('Navigate',`<div class="modalpal">${palette()}</div>`,btn('all','Question paper')+btn('submit','Submit exam','primary'));break;
- case 'all':show('Question paper',p.questions.map((q,j)=>`<section>${btn('go:'+j,'Q'+(j+1)+' · '+esc(q.subject),'plain blue')}${stem(q)}${choices({...q,answer:[]},'',true)}</section><hr>`).join(''),btn('close','Back to exam','primary'),true);break;
+ case 'all':show('Question paper',p.questions.map((q,j)=>`<section>${btn('go:'+j,'Q'+(j+1)+' · '+esc(q.subject),'plain blue')}${stem(q)}${choices({...q,answer:[]},'',true)}</section><hr>`).join(''),btn('close','Back to exam','primary'),true);fillScans();break;
  case 'zoom':zoom=zoom===1?1.25:1;$('.qbody').style.setProperty('--zoom',zoom);el.textContent=zoom===1?'A＋':'A−';break;
  case 'full':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.())?.catch(()=>toast('Full screen is unavailable.'));break;
  case 'submit':confirmSubmit();break;
  case 'finish':finish(false);break;
- case 'report':openReport(historyList[i]);break;
+ case 'report':{const record=historyList.find(r=>r.id===a);if(record)openReport(record);break}
  case 'filter':filter=a;reviews();break;
  case 'focus':filter='all';subjectFilter='All';$('#subject').value='All';reviews();$('#r'+i).open=true;$('#r'+i).scrollIntoView({block:'start'});break;
  case 'export':exportHistory();break;
@@ -414,8 +512,151 @@ document.addEventListener('visibilitychange',()=>{if(tick())saveRun()});
 window.addEventListener('storage',e=>{
  if((viewState==='exam'||viewState==='paused')&&e.key===storeKey+activeKey(p)){
  home();toast('Attempt changed in another tab. Continue there or resume here.')
- }else if(viewState==='home'){home()}
+ }else if(viewState==='home'&&!modal.open&&e.key?.startsWith(storeKey)){home()}
 });
 setInterval(()=>{if(tick()&&Date.now()-(run.sync||0)>5000){run.sync=Date.now();saveRun()}},250);
-home();
 
+// Finished attempts are append-only. Guest attempts keep the original v1 keys.
+// Use an explicit copy action so a shared browser cannot silently attach a guest's data.
+const cfg=window.TESTROOM_CONFIG||{};
+let user=null,client=null,cloudState='Guest · saved on this device',syncJob=null,accountEpoch=0;
+const guestKey='testroom:v1:';
+const cloudReady=/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.url||'')&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.publishableKey||'');
+const redirect=()=>location.origin+location.pathname;
+function cloudStatus(message){
+ cloudState=message;
+ for(const el of document.querySelectorAll('#cloudState,#accountStatus'))el.textContent=message;
+}
+function cleanAttempt(r){
+ const pp=papers.find(pp=>pp.id===r?.paper);
+ if(!pp||!Array.isArray(r.items)||r.items.length!==pp.questions.length||!Number.isFinite(r.finished)||!Number.isFinite(r.used)||
+   !/^\d+-[a-z0-9]+$/.test(r.id)||!r.items.every(x=>x&&Number.isFinite(x.ms)&&x.ms>=0&&typeof x.saved==='string'&&/^(?:[ABCD]|-?\d{1,14})?$/.test(x.saved)))return null;
+ const safe={paper:pp.id,id:r.id,title:pp.title+' · '+pp.subtitle,finished:r.finished,used:r.used,auto:!!r.auto,
+ items:r.items.map(x=>({ms:x.ms,saved:x.saved,visited:!!x.visited,flag:!!x.flag}))};
+ safe.total=score(pp,safe).total;
+ return safe;
+}
+function guests(){
+ const rows=[];
+ try{for(let i=0;i<localStorage.length;i++){
+ const key=localStorage.key(i);if(!key?.startsWith(guestKey+'score:'))continue;
+ const r=cleanAttempt(JSON.parse(localStorage.getItem(key)));if(r&&!get(resultKey(r.id)))rows.push(r);
+ }}catch{}
+ return rows;
+}
+function account(){
+ if(!cloudReady||!client){
+ show('Account setup',cloudReady?'Sign-in could not load. Check your connection and reload.':'<p>Guest mode is active. To enable email accounts and cross-device results, connect a Supabase project using the included setup guide.</p><p>Existing guest scores stay here until you choose to copy them into an account.</p>',btn('close','Continue as guest','primary'));return
+ }
+ if(user){
+ const n=guests().length;
+ show('Your account',`<h3>${esc(user.email)}</h3><p id="accountStatus">${esc(cloudState)}</p><p>Completed attempts sync to this account. Paused papers stay on this device.</p>
+ ${n?`<p>Only copy guest results if they are yours. This leaves the originals on this device.</p><br>${btn('copyguest','Copy '+n+' guest result'+(n===1?'':'s')+' to account')}`:''}
+ <p class="small sub">This browser keeps a local cache. Use a personal device.</p>`,btn('logout','Sign out')+btn('sync','Sync now','primary'));return
+ }
+ authDialog('signin')
+}
+function authDialog(mode){
+ const recovery=mode==='newpass',reset=mode==='reset',signup=mode==='signup';
+ const name=recovery?'Choose new password':reset?'Reset password':signup?'Create account':'Sign in';
+ show(name,`<form id="accountForm" data-mode="${mode}">
+ ${recovery?'':'<label>Email<input type="email" autocomplete="email" name="email" required></label>'}
+ ${reset?'':`<label>Password<input type="password" autocomplete="${signup||recovery?'new-password':'current-password'}" name="password" minlength="8" placeholder="At least 8 characters" required></label>`}
+ <button class="primary" type="submit">${name}</button>
+ ${cfg.google&&!reset&&!recovery?btn('google','Continue with Google'):''}
+ <div role="status" id="authMessage"></div></form>`,
+ recovery?'':signup||reset?btn('signin','Back to sign in','plain'):btn('resetpw','Forgot password?','plain')+btn('signup','Create account','blue'));
+}
+function authMessage(msg){const el=$('#authMessage');if(el)el.textContent=msg;else toast(msg)}
+document.addEventListener('submit',async e=>{
+ const f=e.target;if(f.id!=='accountForm')return;
+ e.preventDefault();
+ const mode=f.dataset.mode,email=f.elements.email?.value.trim(),password=f.elements.password?.value;
+ const send=f.querySelector('[type=submit]');send.disabled=true;authMessage('Please wait…');
+ try{
+ const {data,error}=await (mode==='signup'?client.auth.signUp({email,password,options:{emailRedirectTo:redirect()}}):
+ mode==='reset'?client.auth.resetPasswordForEmail(email,{redirectTo:redirect()}):
+ mode==='newpass'?client.auth.updateUser({password}):client.auth.signInWithPassword({email,password}));
+ if(error)throw error;
+ if(mode==='reset'||(mode==='signup'&&!data.session)){authMessage('Check your email for the link, including your spam folder.');return}
+ modal.close();if(mode==='newpass')toast('Password updated.')
+ }catch(err){authMessage(err.message||'Sign-in failed. Please retry.')}
+ finally{send.disabled=false}
+});
+async function syncResults(){
+ if(!user||!client)return;
+ if(syncJob){syncJob.again=true;return syncJob.promise}
+ const id=user.id,epoch=accountEpoch,job={again:false};syncJob=job;
+ job.promise=(async()=>{
+ try{
+ cloudStatus('Syncing results…');
+ const known=new Set();
+ for(let start=0;;start+=100){
+ const {data,error}=await client.from('testroom_attempts').select('attempt_id,payload').eq('user_id',id).order('attempt_id').range(start,start+99);
+ if(epoch!==accountEpoch)return;
+ if(error)throw error;
+ for(const row of data){
+ const r=cleanAttempt(row.payload);
+ if(!r||r.id!==row.attempt_id)continue;
+ known.add(r.id);memory[r.id]=r;if(!get(resultKey(r.id)))put(resultKey(r.id),r);
+ }
+ if(data.length<100)break;
+ }
+ readHistory();
+ const pending=historyList.filter(r=>!known.has(r.id)).map(cleanAttempt).filter(Boolean);
+ for(let k=0;k<pending.length;k+=50){
+ if(epoch!==accountEpoch)return;
+ const rows=pending.slice(k,k+50).map(r=>({user_id:id,attempt_id:r.id,payload:r}));
+ const {error}=await client.from('testroom_attempts').upsert(rows,{onConflict:'user_id,attempt_id',ignoreDuplicates:true});
+ if(error)throw error
+ }
+ if(epoch!==accountEpoch)return;
+ cloudStatus('Synced · '+historyList.length+' results');
+ if(viewState==='home'&&!modal.open)home();
+ }catch(err){
+ if(epoch===accountEpoch){cloudStatus('Sync failed · retry in Account');toast('Results are local only. Check your connection and database setup.')}
+ }finally{
+ if(syncJob===job){syncJob=null;if(job.again)syncResults()}
+ }
+ })();
+ return job.promise
+}
+function changeUser(event,session){
+ const next=session?.user||null;
+ if(user?.id!==next?.id||!viewState){
+ if(run&&viewState==='exam'&&tick()){run.paused=true;saveRun()}
+ accountEpoch++;waiting++;tab='papers';rev='wrong';search='';revSub='All';revisionPage=0;syncJob=null;user=next;
+ storeKey=user?guestKey+'account:'+user.id+':':guestKey;
+ memory={};historyList=[];limit=get('limit',144);cloudStatus(user?'Syncing results…':'Guest · saved on this device');home();
+ if(user)syncResults()
+ }
+ if(event==='PASSWORD_RECOVERY')authDialog('newpass')
+}
+function boot(){
+ document.documentElement.className=getTheme();
+ if(!cloudReady){home();return}
+ root.innerHTML='<main class="page"><h2>Opening Testroom…</h2></main>';
+ const loader=document.createElement('script');
+ loader.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+ loader.onerror=()=>{home();toast('Sign-in unavailable. You are in guest mode.')};
+ loader.onload=()=>{
+ try{
+ client=window.supabase.createClient(cfg.url,cfg.publishableKey);
+ client.auth.onAuthStateChange((event,session)=>setTimeout(()=>changeUser(event,session),0))
+ }catch{loader.onerror()}
+ };
+ document.head.appendChild(loader);
+ setTimeout(()=>{if(!viewState){home();toast('Sign-in is taking longer than expected. Guest mode enabled.')}},9000)
+}
+window.addEventListener('online',()=>{if(user)syncResults()});
+function getTheme(){try{return localStorage.getItem('testroom-theme')==='light'?'light':'dark'}catch{return 'dark'}}
+function changeTheme(){
+ const next=document.documentElement.className==='dark'?'light':'dark';
+ document.documentElement.className=next;
+ try{localStorage.setItem('testroom-theme',next)}catch{}
+ document.querySelectorAll('[data-act="theme"]').forEach(el=>el.innerHTML=themeIcon())
+}
+function themeIcon(){return icon(document.documentElement.className==='dark'?'sun':'moon')}
+
+
+boot();

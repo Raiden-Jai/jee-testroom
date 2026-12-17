@@ -5,7 +5,7 @@ const elements={},handlers={},db=new Map(),document={querySelector(s){
 let now=1711111111111;
 const env={window:{papers:[],addEventListener(){}},Date:class extends Date {static now(){return now}},console,document,scrollTo(){},ResizeObserver:class {observe(){}disconnect(){}},setInterval(){},setTimeout(){},clearTimeout(){},localStorage:{get length(){return db.size},key(i){return Array.from(db.keys())[i]},getItem(k){return db.get(k)??null},setItem(k,v){db.set(k,v)},removeItem(k){db.delete(k)}},Blob,URL};
 const ctx=vm.createContext(env),run=s=>vm.runInContext(s,ctx);
-for(const f of ['jan23.js','app.js'])run(fs.readFileSync(f,'utf8'));
+for(const f of ['jan23.js','bank.js','app.js'])run(fs.readFileSync(f,'utf8'));
 function act(act){handlers.click({target:{closest:()=>({dataset:{act}})}})}
 function select(value){handlers.input({target:{name:'answer',value}})}
 const root=elements['#app'],dialog=elements['#modal'];
@@ -50,6 +50,57 @@ act('finish');assert.equal(run('run.total'),300);assert.equal(run('score(p,run).
 act('home');act('start:0');select('A');act('next');act('previous');act('clear');assert.equal(run('item().saved'),'');
 act('go:37');for (let key of 'ABCD'){select(key);act('next');assert.equal(run('score(p,run).rows[37].marks'),key==='C'?-1:4);act('previous')}
 act('pause');act('home');
-run('papers.push({...papers[0],id:"another",title:"New exam"})');act('start:1');assert.equal(run('run.index'),0);act('pause');act('home');act('resume:0');assert.equal(run('run.index'),37);
+run('window.scans["212q1"]=true');act('start:1');assert.equal(run('run.index'),0);act('pause');act('home');act('resume:0');assert.equal(run('run.index'),37);
 console.log('PASS: 75 rendered questions, all five states, unsaved and cleared responses, incorrect/marked/slow, palette, timer, pause, persistence, backup restore, timeout, dropped and multi-key MCQs, 300/300, second paper isolation');
+
+act('pause');act('home');
+assert.equal(run('papers.length'),9);assert.equal(run('Object.keys(window.formulas).length'),86);
+assert.equal(run('papers.flatMap(x=>x.questions).filter(q=>q.dropped).length'),9);
+assert.equal(document.documentElement.className,'dark');act('theme');assert.equal(document.documentElement.className,'light');act('theme');
+for(let index=1;index<9;index++){
+ const pp=run(`papers[${index}]`);
+ const filename='scans'+pp.code+'.js';assert.equal(pp.questions.length,75);
+ document.head={appendChild(el){assert.equal(el.src,filename);run(fs.readFileSync(el.src,'utf8'));el.onload()}};
+ run(`delete window.scans["${pp.code}q1"];localStorage.removeItem(storeKey+activeKey(papers[${index}]))`);
+ await run(`launch(${index})`);assert.equal(run('viewState'),'exam');
+ act('all');assert.doesNotMatch(dialog.innerHTML,/option correct|class="ok"|Solution|Steps|Accepted |Dropped|data-scan="\d{3}s/);act('close');
+ for(let j=0;j<75;j++){
+ const q=pp.questions[j];assert.equal(run('run.index'),j);
+ assert.equal(q.options.length,j%25<20?4:0);assert.ok(env.window.formulas[q.topic]);
+ for(const key of [q.scan,q.solutionScan].filter(Boolean)){
+ const img=Buffer.from(env.window.scans[key].split(',')[1],'base64');
+ assert.equal(img.toString('ascii',8,12),'WEBP');assert.equal(img.readUInt32LE(4)+8,img.length);
+ }
+ assert.ok(q.solutionScan||q.steps.length>=3||q.dropped);assert.ok(q.scan||q.options.every(Boolean));
+ if(q.scan)assert.ok(root.innerHTML.includes('data-scan="'+q.scan+'"'));
+ if(!q.dropped){
+ if(q.options.length)select(q.answer.at(-1));else handlers.input({target:{id:'number',value:q.answer.at(-1)}})
+ }
+ now+=2000;act('next');
+ }
+ act('finish');assert.equal(run('run.total'),300);
+ assert.equal(run('run.used'),150000);act('home');
+}
+act('tab:revision');assert.match(elements['#revision'].innerHTML,/Errors · 1/);act('rev:formula');
+assert.match(elements['#revision'].innerHTML,/Formulas · 86/);
+handlers.input({target:{id:'find',value:'Young'}});assert.match(elements['#revision'].innerHTML,/Young/i);
+handlers.input({target:{id:'find',value:''}});act('rev:concepts');
+const cmd=elements['#revision'].innerHTML.match(/data-act="(study:[^"]+)"/)[1];
+act(cmd);assert.equal(run('viewState'),'report');act('tab:history');
+assert.equal(run('historyList.length'),11);
+console.log('PASS: nine complete papers, 675 slots, WebP headers, score keys, topic index, revision drilldown and theme switching.');
+const remote=new Map();env.remote=remote;
+run(`client={from(table){return {
+ select(){return this},eq(k,id){this.id=id;return this},order(){return this},
+ async range(a,b){return {data:[...remote.values()].filter(x=>x.user_id===this.id).slice(a,b+1)}},
+ async upsert(rows){for(const row of rows)remote.set(row.user_id+row.attempt_id,row);return {}}
+}}}`);
+const login=async id=>{run('changeUser("SIGNED_IN",{user:{id:"'+id+'"}})');await run('syncJob?.promise')};
+await login('test1');assert.equal(run('historyList.length'),0);assert.equal(remote.size,0);
+act('copyguest');await run('syncJob?.promise');assert.equal(remote.size,11);
+await login('test2');assert.equal(run('historyList.length'),0);
+run('changeUser("SIGNED_OUT",null)');assert.equal(run('historyList.length'),11);
+db.clear();await login('test1');assert.equal(run('historyList.length'),11);assert.equal(remote.size,11);
+console.log('PASS: simulated sync, explicit guest migration, account isolation, clean local storage restore and deduplication.');
+
 })().catch(e=>{console.error(e);process.exit(1)})
