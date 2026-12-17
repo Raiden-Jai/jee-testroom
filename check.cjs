@@ -5,7 +5,7 @@ const elements={},handlers={},db=new Map(),document={querySelector(s){
 let now=1711111111111;
 const env={window:{papers:[],addEventListener(){}},Date:class extends Date {static now(){return now}},console,document,scrollTo(){},ResizeObserver:class {observe(){}disconnect(){}},setInterval(){},setTimeout(){},clearTimeout(){},localStorage:{get length(){return db.size},key(i){return Array.from(db.keys())[i]},getItem(k){return db.get(k)??null},setItem(k,v){db.set(k,v)},removeItem(k){db.delete(k)}},Blob,URL};
 const ctx=vm.createContext(env),run=s=>vm.runInContext(s,ctx);
-for(const f of ['jan23.js','bank.js','app.js'])run(fs.readFileSync(f,'utf8'));
+for(const f of ['jan23.js','bank.js','engine.js','vault.js','importer.js','builder.js','app.js'])run(fs.readFileSync(f,'utf8'));
 function act(act){handlers.click({target:{closest:()=>({dataset:{act}})}})}
 function select(value){handlers.input({target:{name:'answer',value}})}
 const root=elements['#app'],dialog=elements['#modal'];

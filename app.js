@@ -81,16 +81,16 @@ function legend(items){
  return `<div class="legend">${Object.entries(statuses).map(([k,v])=>`<div class="row"><span class="shape ${k}">${items?items.filter(r=>state(r)===k).length:''}</span>${v}</div>`).join('')}</div>`;
 }
 function instructions(idx){
- const paper=idx==null?null:papers[idx];
+ const paper=idx==null?(viewState==='exam'?p:null):papers[idx];
  show(paper?esc(paper.title+' · '+paper.subtitle):'Instructions',`
- ${paper?`<p><b>${paper.minutes} min · ${paper.questions.length} questions · ${paper.questions.length*4} marks</b></p>`:''}
- <p>Each subject has Section A (single choice) and Section B (numerical). Choose one option or enter an integer. Use the palette to move between questions.</p>
- <p><b>+4</b> for correct, <b>−1</b> for incorrect, <b>0</b> for unanswered. Dropped questions earn everyone +4.</p>
+ ${paper?`<p><b>${paper.minutes} min · ${paper.questions.length} questions · ${paper.questions.length*plus(paper)} marks</b></p>`:''}
+ <p>Section A contains single-choice questions. Section B contains numerical questions. A custom paper may have just one section. Choose one option or enter an integer. Use the palette to move between questions.</p>
+ <p><b>+${plus(paper)}</b> for correct, <b>−${minus(paper)}</b> for incorrect, <b>0</b> for unanswered. Dropped questions earn full credit. ${needsKey(paper)?'The attempt will be saved without a score until the answer key is complete.':''}</p>
  ${legend()}
  <p><b>Save &amp; Next</b> records your answer. <b>Mark for Review &amp; Next</b> saves any selected answer and flags the question. Answered flags count towards your score.</p>
  <p>Leaving without saving discards the current edit. <b>Clear Response</b> removes an answer immediately. Save again to remove a flag.</p>
  <p>The clock continues across reloads and closed tabs. <b>Pause</b> freezes it and hides the paper. At zero, only saved answers are submitted. Keep one tab open per paper.</p>
- <p class="small">English practice edition · Guest results and paused papers stay in this browser. Signed-in results sync when connected.</p>`,paper?btn('close','Cancel')+btn('start:'+idx,'Begin exam '+icon('arrow'),'primary'):btn('close','Got it','primary'));
+ <p class="small">English practice edition · Guest results and paused papers stay in this browser. Signed-in results sync when connected.</p>`,idx!=null?btn('close','Cancel')+btn('start:'+idx,'Begin exam '+icon('arrow'),'primary'):btn('close','Got it','primary'));
 }
 // Parametric wireframe on the paper cover. No external assets or animation.
 function drawCover(cv){
@@ -123,29 +123,32 @@ function drawCover(cv){
 const observer=typeof ResizeObserver==='function'?new ResizeObserver(entries=>entries.forEach(e=>drawCover(e.target))):{observe:drawCover,disconnect(){}};
 
 let tab='papers',rev='wrong',revSub='All',search='',revisionRows=[],revisionPage=0;
+const plus=pp=>pp?.plus??4,minus=pp=>pp?.minus??1;
+const needsKey=pp=>pp?.personal&&Builder.pending(pp);
 function home(){
+ if(viewState==='builder')Builder.reset();
  observer.disconnect();viewState='home';modal.close();run=null;readHistory();
- const cards=papers.map((pp,i)=>({pp,i})).sort((a,b)=>a.pp.id.localeCompare(b.pp.id)).map(({pp,i})=>{
+ const cards=papers.map((pp,i)=>({pp,i})).sort((a,b)=>Number(!!b.pp.personal)-Number(!!a.pp.personal)||(a.pp.personal?b.i-a.i:a.pp.id.localeCompare(b.pp.id))).map(({pp,i})=>{
  const dr=get(activeKey(pp)),n=pp.questions.length,attempts=historyList.filter(r=>r.paper===pp.id);
  return `<article class="panel paper">
  <div class="between"><span class="pill">${esc(pp.subtitle)}</span><small>${dr?(dr.paused?'Paused':'In progress'):attempts.length?`${attempts.length} submitted`:'Unattempted'}</small></div>
  <h2>${esc(pp.title)}</h2>
- <div class="small">${n} questions · ${pp.minutes} min · ${n*4} marks</div>
+ <div class="small">${n} questions · ${pp.minutes} min · ${n*plus(pp)} marks</div>
  <div class="between bottom">${dr?btn('resume:'+i,icon('play')+'Resume','primary')+btn('reset:'+i,'Restart','plain'):btn('intro:'+i,(attempts.length?'Reattempt':'Start exam')+' '+icon('arrow'),'primary')+btn('overview:'+i,'Details','plain')}
- </div>${dr?`<small>${dr.items.filter(x=>x.saved).length} saved · ${clock(pp.minutes*60000-dr.used)} at last save</small>`:attempts.length?`<small>Latest score · ${score(pp,attempts[0]).total} / ${4*n}</small>`:''}</article>`;
+ </div>${dr?`<small>${dr.items.filter(x=>x.saved).length} saved · ${clock(pp.minutes*60000-dr.used)} at last save</small>`:attempts.length&&!needsKey(pp)?`<small>Latest score · ${score(pp,attempts[0]).total} / ${plus(pp)*n}</small>`:''}${Builder.card(pp,i,attempts.length)}</article>`;
  }).join('');
  const count=papers.reduce((n,pp)=>n+pp.questions.length,0);
  const tabs=[['papers','Papers','grid'],['history','History','history'],['revision','Revision','target']];
  root.innerHTML=header()+`<main class="page library"><div class="between wrap">
  <nav class="tabs">${tabs.map(([k,label,path])=>btn('tab:'+k,icon(path)+label,tab===k?'active':'')).join('')}</nav>
  <div class="disk small">${icon('disk')}<span id="cloudState">${warning?'Storage unavailable':esc(cloudState)}</span></div></div>
- ${packErrors.length?'<p class="bad">Check your paper data or duplicate IDs for '+esc(packErrors.join(', '))+'</p>':''}
+ ${Builder.sharedBanner()}${packErrors.length?'<p class="bad">Check your paper data or duplicate IDs for '+esc(packErrors.join(', '))+'</p>':''}
  ${tab==='papers'?`<article class="hero"><canvas aria-hidden="true"></canvas><div class="label">JEE Main · Paper 1</div><h2>Practice papers</h2>
  <div class="meta"><span>${icon('file')}${papers.length} papers</span><span>${icon('list')}${count} questions</span><span>${icon('check')}${historyList.length} completed attempts</span></div></article>
- <div class="shelf">${cards}</div>`:tab==='history'?`<div class="between history wrap"><h1>Attempt history</h1>${historyList.length?btn('export',icon('dl')+'Export backup','plain blue'):''}</div>
+ <div class="between wrap shelfHead"><h2>All papers</h2>${Builder.B('begin',icon('up')+'Upload PDF','primary')}</div><div class="shelf">${cards}</div>`:tab==='history'?`<div class="between history wrap"><h1>Attempt history</h1>${historyList.length?btn('export',icon('dl')+'Export backup','plain blue'):''}</div>
  <section class="panel">${historyList.map(r=>{
  const pp=papers.find(x=>x.id===r.paper),s=pp?score(pp,r):null;
- return `<div class="histrow"><div><b>${esc(r.title)}</b><small>${date(r.finished)}</small></div><div><b>${s?s.total:r.total} / ${4*r.items.length}</b><small>Score</small></div><div class="hide-sm"><b>${clock(r.used)}</b><small>Time taken</small></div>${pp?btn('report:'+esc(r.id),'Review '+icon('chev'),'blue'):'Paper unavailable'}</div>`;
+ return `<div class="histrow"><div><b>${esc(r.title)}</b><small>${date(r.finished)}</small></div><div><b>${needsKey(pp)?'Awaiting key':!pp?'Unavailable':(s.total+' / '+plus(pp)*r.items.length)}</b><small>Score</small></div><div class="hide-sm"><b>${clock(r.used)}</b><small>Time taken</small></div>${pp?btn('report:'+esc(r.id),'Review '+icon('chev'),'blue'):'Paper unavailable'}</div>`;
  }).join('')||`<div class="empty"><div class="tile">${icon('history')}</div><div><h3>No attempts yet</h3><p class="sub">Submit a paper to see your scores, topic analysis and solutions here.</p></div></div>`}</section>`:
  `<div class="between history wrap"><h1>Revision</h1><select aria-label="Revision subject" id="revSub">${['All',...new Set([...Object.values(window.formulas).map(x=>x.subject),...papers.flatMap(subjects)])].map(s=>`<option ${s===revSub?'selected':''} value="${esc(s)}">${s==='All'?'All subjects':esc(s)}</option>`).join('')}</select></div>
  <input id="find" type="search" value="${esc(search)}" placeholder="Search chapters, concepts or formulas" aria-label="Search revision">
@@ -158,7 +161,7 @@ function revision(){
  const all=[],book=window.formulas;
  const matches=(q,f)=> (revSub==='All'||q.subject===revSub)&&[q.subject,q.chapter,q.concept,f?.chapter,f?.concept,f?.formula].join(' ').toLowerCase().includes(search.trim().toLowerCase());
  for(const r of historyList){
- const pp=papers.find(x=>x.id===r.paper);if(!pp)continue;
+ const pp=papers.find(x=>x.id===r.paper);if(!pp||needsKey(pp))continue;
  for(const x of score(pp,r).rows)if(!x.q.dropped&&matches(x.q,book[x.q.topic]))all.push({...x,r});
  }
  const errors=all.filter(x=>x.status==='wrong'),groups=new Map();
@@ -176,7 +179,7 @@ function revision(){
  if(rev==='formula')return `<div class="revrow"><div class="small">${esc(x.subject)} · ${esc(x.chapter)}</div><h3>${esc(x.concept)}</h3><div class="formula">${format(x.formula.replaceAll(' • ','~'))}</div></div>`;
  if(rev==='concepts'){
  const q=x[0].q;
- return `<details><summary><div class="grow"><b>${esc(q.concept)}</b><div class="small">${esc(q.subject)} · ${esc(q.chapter)}</div></div><span class="pill bad">${x.length} wrong</span>${icon('down')}</summary><div class="work">${format(book[q.topic]?.formula||q.steps[0])}</div>${x.map(entry).join('')}</details>`;
+ return `<details><summary><div class="grow"><b>${esc(q.concept)}</b><div class="small">${esc(q.subject)} · ${esc(q.chapter)}</div></div><span class="pill bad">${x.length} wrong</span>${icon('down')}</summary><div class="work">${format(book[q.topic]?.formula||q.steps[0]||'Open the question to review your response.')}</div>${x.map(entry).join('')}</details>`;
  }
  return entry(x);
  }).join('');
@@ -198,6 +201,12 @@ function loadPack(code){
 }
 let waiting=0;
 async function launch(i,resume=false){
+ if(papers[i]?.personal&&!Vault.ready(papers[i].id)){
+ const token=++waiting,pp=papers[i];show('Opening paper','Loading your questions…',btn('close','Cancel'));
+ try{await Vault.load(pp);if(token===waiting&&modal.open&&papers[i]===pp)start(i,resume)}
+ catch(e){if(token===waiting&&modal.open)show('Unable to open paper',esc(e.message),btn('close','Close'))}
+ return
+ }
  const pp=papers[i],code=pp.code;
  if(!code||window.scans[code+'q1'])return start(i,resume);
  const token=++waiting;
@@ -210,6 +219,7 @@ function scan(id){
  return `<img loading="lazy" data-scan="${id}" class="scan" alt="${id[3]==='q'?'Question':'Worked solution'} ${id.slice(4)}">`;
 }
 function fillScans(){
+ if(p?.personal){Vault.fill();return}
  const images=[...document.querySelectorAll('img[data-scan]:not([src])')];
  if(!images.length)return;
  const code=images[0].dataset.scan.slice(0,3);
@@ -232,6 +242,7 @@ function picture(url,desc){
  return `<img src="${esc(url)}" alt="${esc(desc)}">`
 }
 function stem(q){
+ if(q.personal)return `<div class="stem">${Vault.image(q)}${q.text?`<div class="note">${format(q.text)}</div>`:''}</div>`;
  if(q.scan)return `<div class="stem">${scan(q.scan)}${q.note?`<div class="note">${format(q.note)}</div>`:''}</div>`;
  let t=format(q.text);
  if(q.table)t=t.replace('{table}',`<table>${q.table.map(row=>'<tr>'+row.map((v,j)=>j?`<td>${esc(v)}</td>`:`<th>${esc(v)}</th>`).join('')+'</tr>').join('')}</table>`);
@@ -244,7 +255,7 @@ function choices(q,value,review=false){
  if(review)return '';
  return `<div class="num"><label for="number"><b>Numerical answer</b></label><input id="number" autocomplete="off" type="text" inputmode="numeric" value="${esc(value)}" placeholder="Enter an integer" maxlength="14"><div class="keys">${[1,2,3,4,5,6,7,8,9,'±',0,'⌫'].map(x=>btn('key:'+x,x)).join('')}</div><p class="small sub">Round to the nearest integer.</p></div>`;
  }
- return `<div class="options ${q.scan&&!q.options[0]?'compact':''} ${review?'static':''}">${q.options.map((opt,i)=>{
+ return `<div class="options ${(q.personal||q.scan)&&!q.options[0]?'compact':''} ${review?'static':''}">${q.options.map((opt,i)=>{
  const key='ABCD'[i],chosen=value===key,good=q.answer.includes(key);
  const cls=review?(good?'correct':chosen&&!q.dropped?'incorrect':''):chosen?'chosen':'';
  const tag=review?'div':'label';
@@ -296,7 +307,7 @@ function exam(){
  ${btn('palette',icon('grid')+'<span>Grid</span>','mobile plain blue','Question palette')}</div>
  <div class="desk"><main class="panel question">
  <div class="qhead between"><div class="row"><h2>Question ${idx+1}</h2><span class="pill">${isMC(q)?'A · MCQ':'B · Numerical'}</span></div>
- <div class="row"><span class="pill ok">+4</span><span class="pill bad">−1</span>${btn('submit','Submit','mobile plain blue')}</div></div>
+ <div class="row"><span class="pill ok">+${plus(p)}</span><span class="pill bad">−${minus(p)}</span>${btn('submit','Submit','mobile plain blue')}</div></div>
  <div class="qbody" style="--zoom:${zoom}">${stem(q)}${choices(q,run.draft)}
  <div class="small sub" id="saved"></div></div>
  <div class="qfoot border">${btn('previous',icon('back')+'Previous')}${btn('clear','Clear Response','plain')}<div class="grow"></div>
@@ -331,10 +342,10 @@ function confirmSubmit(){
  const dirty=run.draft!==item().saved;
  show('Submit exam?',`<p>Only saved responses are graded. Flags may include saved and unanswered questions.</p>
  <div style="overflow:auto;margin:16px 0"><table style="width:100%;font-size:14px"><tr><th>Subject</th><th>Saved</th><th>Blank</th><th>Flagged</th></tr>${counts}</table></div>
- ${dirty?'<p class="bad"><b>Question '+(run.index+1)+' has an unsaved change.</b> Return to save it, or submit without the change.</p>':''}<p>Submission ends this attempt. You can review every solution afterwards.</p>`,btn('close','Return to exam')+btn('finish',dirty?'Submit saved only':'Confirm submission','primary'));
+ ${dirty?'<p class="bad"><b>Question '+(run.index+1)+' has an unsaved change.</b> Return to save it, or submit without the change.</p>':''}<p>Submission ends this attempt. You can review your saved responses afterwards.</p>`,btn('close','Return to exam')+btn('finish',dirty?'Submit saved only':'Confirm submission','primary'));
 }
 function finish(auto){
- modal.close();run.finished=Date.now();run.auto=auto;run.total=score(p,run).total;
+ modal.close();run.finished=Date.now();run.auto=auto;run.total=needsKey(p)?null:score(p,run).total;
  memory[run.id]=run;
  if(put(resultKey(run.id),run)){try{localStorage.removeItem(storeKey+activeKey(p))}catch{}}
  readHistory();openReport(run);syncResults()
@@ -345,7 +356,7 @@ function score(pp,r){
  const rows=pp.questions.map((q,i)=>{
  const a=r.items[i],ok=isMC(q)?q.answer.includes(a.saved):q.answer.some(x=>Number(x)===Number(a.saved));
  const status=q.dropped?'bonus':!a.saved?'skipped':ok?'correct':'wrong';
- return {...a,i,q,status,marks:({correct:4,wrong:-1,skipped:0,bonus:4})[status],slow:!q.dropped&&a.ms>limit*1000}
+ return {...a,i,q,status,marks:({correct:plus(pp),wrong:-minus(pp),skipped:0,bonus:plus(pp)})[status],slow:!q.dropped&&a.ms>limit*1000}
  });
  const sum=arr=>arr.reduce((n,x)=>n+x.marks,0);
  const bySubject=subjects(pp).map(s=>{
@@ -361,6 +372,7 @@ function openReport(r){
 }
 // Score and review use the same record, including time accumulated across revisits.
 function report(){
+ if(needsKey(p))return Builder.ungraded(p,run);
  const s=score(p,run),negative=s.bySubject.some(x=>x.net<0);
  const weight=x=>negative?x.positive:x.net;
  const total=s.bySubject.reduce((n,x)=>n+weight(x),0);
@@ -379,12 +391,13 @@ function report(){
  root.innerHTML=header()+`<main class="page">
  <div class="between wrap">${btn('tab:'+tab,icon('back')+(tab==='revision'?'Revision':tab==='history'?'Attempt history':'All papers'),'plain blue')+(tab==='revision'?'':btn('tab:revision','Revision','plain blue'))}${btn('export',icon('dl')+'Export backup','plain')}</div>
  <h1 style="margin-top:16px">Attempt report</h1><p>${esc(run.title)} · ${date(run.finished)} · ${run.auto?'Time expired':'Submitted'} · ${clock(run.used)} used</p>
+ ${p.personal?`<div class="between wrap pending"><p class="small">${p.questions.some(q=>q.ai)?'Provisional score · Includes AI suggestions. Verify the answers.':'Your paper · Results follow the latest saved answer key.'}</p>${Builder.B('key:'+papers.indexOf(p),'Edit answer key','blue')}</div>`:''}
  <div class="summary"><section class="panel"><h2>Subject scores</h2>
- <div class="row breakdown"><div class="ring" role="img" aria-label="Overall score ${s.total} out of ${s.rows.length*4}" style="background:${total?`conic-gradient(${slices})`:'#dfe5f0'}"><div class="hole"><b>${s.total}</b><small>out of ${s.rows.length*4}</small></div></div>
- <div class="grow">${s.bySubject.map((x,i)=>`<div class="between"><div><b><span class="dot" style="background:${colors[i%4]}"></span>${esc(x.s)}</b><small style="display:block;margin-left:18px">${clock(x.time)}</small></div><b>${x.net}<small> / ${x.items.length*4}</small></b></div>`).join('')}</div></div>
+ <div class="row breakdown"><div class="ring" role="img" aria-label="Overall score ${s.total} out of ${s.rows.length*plus(p)}" style="background:${total?`conic-gradient(${slices})`:'#dfe5f0'}"><div class="hole"><b>${s.total}</b><small>out of ${s.rows.length*plus(p)}</small></div></div>
+ <div class="grow">${s.bySubject.map((x,i)=>`<div class="between"><div><b><span class="dot" style="background:${colors[i%4]}"></span>${esc(x.s)}</b><small style="display:block;margin-left:18px">${clock(x.time)}</small></div><b>${x.net}<small> / ${x.items.length*plus(p)}</small></b></div>`).join('')}</div></div>
  ${negative?'<p class="small">Slices show positive marks before penalties. Scores include deductions.</p>':''}
  <div class="stat border"><div><b class="ok">${s.correct}</b>Correct</div><div><b class="bad">${s.wrong}</b>Wrong</div><div><b>${s.skipped}</b>Skipped</div></div>
- <p class="small sub">${attempted?Math.round(100*s.correct/attempted)+'% accuracy':'No graded answers'}${s.bonus?' · '+s.bonus+' dropped (+'+(4*s.bonus)+' included)':''}</p></section>
+ <p class="small sub">${attempted?Math.round(100*s.correct/attempted)+'% accuracy':'No graded answers'}${s.bonus?' · '+s.bonus+' dropped (+'+(plus(p)*s.bonus)+' included)':''}</p></section>
  <section class="panel"><h2>Where to focus</h2><p class="small sub">${s.wrong?'Priorities reflect wrong answers, skipped questions and time spent.':s.skipped?'Start with these unanswered topics.':'Review the questions that took longest.'}</p>
  ${focus.slice(0,3).map(d=>{
  const issues=d.rows.filter(x=>x.status!=='correct'||x.slow).sort((a,b)=>['wrong','skipped','correct'].indexOf(a.status)-['wrong','skipped','correct'].indexOf(b.status)),x=issues[0];
@@ -400,13 +413,13 @@ function reviews(){
  const matches=(x,f)=>f==='all'||(f==='slow'?x.slow:f==='marked'?x.flag:x.status===f);
  const data=rows.filter(x=>matches(x,filter));
  $('#review').innerHTML=`<div class="filters">${Object.entries({all:'All',wrong:'Wrong',skipped:'Skipped',slow:'Slow',correct:'Correct',marked:'Flagged',bonus:'Dropped'}).map(([k,v])=>btn('filter:'+k,v+' · '+rows.filter(x=>matches(x,k)).length,k===filter?'primary':'')).join('')}</div>
- <section class="panel">${data.map(x=>`<details id="r${x.i}"><summary><b>Q${x.i+1}</b><div class="grow"><b>${esc(x.q.concept)}</b><div class="small">${esc(x.q.subject)} · ${esc(x.q.chapter)}</div></div>${x.flag?icon('flag'):''}<span class="small ${x.slow?'bad':''}">${x.slow?'Slow · ':''}${elapsed(x.ms)}</span><span class="pill ${x.status==='correct'?'ok':x.status==='wrong'?'bad':''}">${({wrong:'Wrong −1',skipped:'Skipped',bonus:'Dropped +4',correct:'Correct +4'})[x.status]}</span>${icon('down')}</summary><div class="work">${stem(x.q)}${choices(x.q,x.saved,true)}
+ <section class="panel">${data.map(x=>`<details id="r${x.i}"><summary><b>Q${x.i+1}</b><div class="grow"><b>${esc(x.q.concept)}</b><div class="small">${esc(x.q.subject)} · ${esc(x.q.chapter)}</div></div>${x.flag?icon('flag'):''}<span class="small ${x.slow?'bad':''}">${x.slow?'Slow · ':''}${elapsed(x.ms)}</span><span class="pill ${x.status==='correct'?'ok':x.status==='wrong'?'bad':''}">${({wrong:'Wrong −'+minus(p),skipped:'Skipped',bonus:'Dropped +'+plus(p),correct:'Correct +'+plus(p)})[x.status]}</span>${icon('down')}</summary><div class="work">${stem(x.q)}${choices(x.q,x.saved,true)}
  <div class="row wrap response"><span>Your answer <b>${esc(x.saved||'—')}</b></span><span>${x.q.dropped?'Full credit for everyone':'Accepted <b>'+esc(x.q.answer.join(' or '))+'</b>'}</span></div>
- <h3>${esc(x.q.concept)}</h3>
+ <h3>${esc(x.q.concept)}</h3>${x.q.ai?'<p class="bad">AI suggestion · Verify this answer.</p>':''}
  ${window.formulas[x.q.topic]&&!x.q.steps.includes(window.formulas[x.q.topic].formula)?`<p class="formula">${format(window.formulas[x.q.topic].formula)}</p>`:''}
  <ol>${x.q.steps.map(st=>`<li>${format(st)}</li>`).join('')}</ol>
- ${x.q.solutionScan?scan(x.q.solutionScan):''}
- ${x.slow?`<p class="small">You spent ${elapsed(x.ms)} here. Try solving again within ${elapsed(limit*1000)}, starting with step 1.</p>`:''}
+ ${x.q.solutionScan?scan(x.q.solutionScan):x.q.personal&&x.q.sol?Vault.image(x.q,true):!x.q.steps.length?'<p class="sub">No worked solution supplied.</p>':''}
+ ${x.slow?`<p class="small">You spent ${elapsed(x.ms)} here. Try solving again within ${elapsed(limit*1000)}, using the concept above.</p>`:''}
  </div></details>`).join('')||'<div class="empty">No questions match this filter.</div>'}</section>`;fillScans()
 }
 function exportHistory(){
@@ -474,7 +487,7 @@ switch(cmd){
  case 'discard':localStorage.removeItem(storeKey+activeKey(papers[i]));instructions(i);break;
  case 'overview':{
  const pp=papers[i];
- show(esc(pp.title+' · '+pp.subtitle),`<p>${pp.minutes} minutes · English · ${pp.questions.length*4} marks</p><br><table style="width:100%"><tr><th>Subject</th><th>MCQ</th><th>Numerical</th></tr>${subjects(pp).map(s=>{const qs=pp.questions.filter(q=>q.subject===s);return `<tr><td>${esc(s)}</td><td>${qs.filter(isMC).length}</td><td>${qs.filter(q=>!isMC(q)).length}</td></tr>`}).join('')}</table><br><p>+4 correct · −1 incorrect · 0 unanswered</p>`,btn('intro:'+i,'Read instructions','primary'));break}
+ show(esc(pp.title+' · '+pp.subtitle),`<p>${pp.minutes} minutes · English · ${pp.questions.length*plus(pp)} marks</p><br><table style="width:100%"><tr><th>Subject</th><th>MCQ</th><th>Numerical</th></tr>${subjects(pp).map(s=>{const qs=pp.questions.filter(q=>q.subject===s);return `<tr><td>${esc(s)}</td><td>${qs.filter(isMC).length}</td><td>${qs.filter(q=>!isMC(q)).length}</td></tr>`}).join('')}</table><br><p>+${plus(pp)} correct · −${minus(pp)} incorrect · 0 unanswered</p>`,btn('intro:'+i,'Read instructions','primary'));break}
  case 'about':show('Paper notes',`<p>Independent English practice edition. The 23 January Shift 2 paper is typeset. The eight additional shifts use question and solution extracts from the supplied eSaral PDFs. Some lines are clipped in the source, and some explanations are brief.</p><p>24 January Shift 2 Q64 has restored choices and 28 January Shift 2 Q67 is reconstructed. Scores use practice keys with corrections for dropped and multi-answer items. See README.md for details.</p><p>Sign in to sync submitted attempts. Export backups from History. Paused attempts stay in this browser.</p>`,btn('close','Done','primary'));break;
  case 'pause':run.paused=true;saveRun();pausedView();break;
  case 'continue':run.last=Date.now();run.paused=false;saveRun();exam();break;
@@ -506,7 +519,7 @@ switch(cmd){
  case 'import':$('#upload').click();break;
  }
 });
-window.addEventListener('pageshow',e=>{if(e.persisted)home()});
+window.addEventListener('pageshow',e=>{if(e.persisted&&viewState!=='builder')home()});
 window.addEventListener('pagehide',()=>{if(tick())saveRun()});
 document.addEventListener('visibilitychange',()=>{if(tick())saveRun()});
 window.addEventListener('storage',e=>{
@@ -533,14 +546,14 @@ function cleanAttempt(r){
    !/^\d+-[a-z0-9]+$/.test(r.id)||!r.items.every(x=>x&&Number.isFinite(x.ms)&&x.ms>=0&&typeof x.saved==='string'&&/^(?:[ABCD]|-?\d{1,14})?$/.test(x.saved)))return null;
  const safe={paper:pp.id,id:r.id,title:pp.title+' · '+pp.subtitle,finished:r.finished,used:r.used,auto:!!r.auto,
  items:r.items.map(x=>({ms:x.ms,saved:x.saved,visited:!!x.visited,flag:!!x.flag}))};
- safe.total=score(pp,safe).total;
+ safe.total=needsKey(pp)?null:score(pp,safe).total;
  return safe;
 }
 function guests(){
  const rows=[];
  try{for(let i=0;i<localStorage.length;i++){
  const key=localStorage.key(i);if(!key?.startsWith(guestKey+'score:'))continue;
- const r=cleanAttempt(JSON.parse(localStorage.getItem(key)));if(r&&!get(resultKey(r.id)))rows.push(r);
+ const r=cleanAttempt(JSON.parse(localStorage.getItem(key)));if(r&&!r.paper.startsWith('own-')&&!get(resultKey(r.id)))rows.push(r);
  }}catch{}
  return rows;
 }
@@ -590,6 +603,7 @@ async function syncResults(){
  job.promise=(async()=>{
  try{
  cloudStatus('Syncing results…');
+ await Vault.sync();if(epoch!==accountEpoch)return;
  const known=new Set();
  for(let start=0;;start+=100){
  const {data,error}=await client.from('testroom_attempts').select('attempt_id,payload').eq('user_id',id).order('attempt_id').range(start,start+99);
@@ -603,7 +617,7 @@ async function syncResults(){
  if(data.length<100)break;
  }
  readHistory();
- const pending=historyList.filter(r=>!known.has(r.id)).map(cleanAttempt).filter(Boolean);
+ const pending=historyList.filter(r=>!known.has(r.id)&&!papers.some(pp=>pp.id===r.paper&&pp.personal&&pp.status!=='cloud')).map(cleanAttempt).filter(Boolean);
  for(let k=0;k<pending.length;k+=50){
  if(epoch!==accountEpoch)return;
  const rows=pending.slice(k,k+50).map(r=>({user_id:id,attempt_id:r.id,payload:r}));
@@ -611,7 +625,7 @@ async function syncResults(){
  if(error)throw error
  }
  if(epoch!==accountEpoch)return;
- cloudStatus('Synced · '+historyList.length+' results');
+ const localCount=historyList.filter(r=>papers.some(pp=>pp.id===r.paper&&pp.personal&&pp.status!=='cloud')).length;cloudStatus('Synced · '+(historyList.length-localCount)+' results'+(localCount?' · '+localCount+' local only':''));
  if(viewState==='home'&&!modal.open)home();
  }catch(err){
  if(epoch===accountEpoch){cloudStatus('Sync failed · retry in Account');toast('Results are local only. Check your connection and database setup.')}
@@ -625,20 +639,23 @@ function changeUser(event,session){
  const next=session?.user||null;
  if(user?.id!==next?.id||!viewState){
  if(run&&viewState==='exam'&&tick()){run.paused=true;saveRun()}
- accountEpoch++;waiting++;tab='papers';rev='wrong';search='';revSub='All';revisionPage=0;syncJob=null;user=next;
+ accountEpoch++;waiting++;Vault.reset();Builder.reset();tab='papers';rev='wrong';search='';revSub='All';revisionPage=0;syncJob=null;user=next;
  storeKey=user?guestKey+'account:'+user.id+':':guestKey;
  memory={};historyList=[];limit=get('limit',144);cloudStatus(user?'Syncing results…':'Guest · saved on this device');home();
- if(user)syncResults()
+ if(user)syncResults();else loadGuest()
  }
  if(event==='PASSWORD_RECOVERY')authDialog('newpass')
 }
+function loadGuest(){
+ const epoch=accountEpoch;Vault.sync().then(()=>{if(epoch===accountEpoch&&viewState==='home'&&!modal.open)home()})
+}
 function boot(){
  document.documentElement.className=getTheme();
- if(!cloudReady){home();return}
+ if(!cloudReady){home();loadGuest();return}
  root.innerHTML='<main class="page"><h2>Opening Testroom…</h2></main>';
  const loader=document.createElement('script');
  loader.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
- loader.onerror=()=>{home();toast('Sign-in unavailable. You are in guest mode.')};
+ loader.onerror=()=>{home();loadGuest();toast('Sign-in unavailable. You are in guest mode.')};
  loader.onload=()=>{
  try{
  client=window.supabase.createClient(cfg.url,cfg.publishableKey);
