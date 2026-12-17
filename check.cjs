@@ -5,11 +5,17 @@ const elements={},handlers={},db=new Map(),document={querySelector(s){
 let now=1711111111111;
 const env={window:{papers:[],addEventListener(){}},Date:class extends Date {static now(){return now}},console,document,scrollTo(){},ResizeObserver:class {observe(){}disconnect(){}},setInterval(){},setTimeout(){},clearTimeout(){},localStorage:{get length(){return db.size},key(i){return Array.from(db.keys())[i]},getItem(k){return db.get(k)??null},setItem(k,v){db.set(k,v)},removeItem(k){db.delete(k)}},Blob,URL};
 const ctx=vm.createContext(env),run=s=>vm.runInContext(s,ctx);
-for(const f of ['jan23.js','bank.js','engine.js','vault.js','importer.js','builder.js','app.js'])run(fs.readFileSync(f,'utf8'));
+for(const f of ['jan23.js','bank.js','app.js'])run(fs.readFileSync(f,'utf8'));
 function act(act){handlers.click({target:{closest:()=>({dataset:{act}})}})}
 function select(value){handlers.input({target:{name:'answer',value}})}
 const root=elements['#app'],dialog=elements['#modal'];
 assert.match(root.innerHTML,/Start exam/);
+assert.doesNotMatch(root.innerHTML,/Upload PDF|Add answer key|data-lab=/i);
+assert.doesNotMatch(fs.readFileSync('index.html','utf8'),/builder[.]js|importer[.]js|vault[.]js|engine[.]js/i);
+run("put('score:old',{id:'old',paper:'own-123',total:null});home()");
+assert.equal(run('historyList.length'),0);
+assert.equal(run("get('score:old').paper"),'own-123');
+run("localStorage.removeItem(storeKey+'score:old')");
 assert.equal(run('papers[0].questions.length'),75);
 act('intro:0');assert.match(dialog.innerHTML,/Begin exam/);act('start:0');
 assert.match(root.innerHTML,/03:00:00/);
