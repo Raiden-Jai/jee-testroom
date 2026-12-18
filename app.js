@@ -127,7 +127,8 @@ function home(){
  observer.disconnect();viewState='home';modal.close();run=null;readHistory();
  const cards=papers.map((pp,i)=>({pp,i})).sort((a,b)=>a.pp.id.localeCompare(b.pp.id)).map(({pp,i})=>{
  const dr=get(activeKey(pp)),n=pp.questions.length,attempts=historyList.filter(r=>r.paper===pp.id);
- return `<article class="panel paper">
+ const month=pp.id==='jee-2026-01-21-s2'?'January 2026':pp.id==='jee-2026-04-02-s1'?'April 2026':'';
+ return `${month?'<h2 style="grid-column:1/-1;margin:8px 0 0">'+month+'</h2>':''}<article class="panel paper">
  <div class="between"><span class="pill">${esc(pp.subtitle)}</span><small>${dr?(dr.paused?'Paused':'In progress'):attempts.length?`${attempts.length} submitted`:'Unattempted'}</small></div>
  <h2>${esc(pp.title)}</h2>
  <div class="small">${n} questions · ${pp.minutes} min · ${n*4} marks</div>
@@ -343,7 +344,7 @@ function finish(auto){
 
 function score(pp,r){
  const rows=pp.questions.map((q,i)=>{
- const a=r.items[i],ok=isMC(q)?q.answer.includes(a.saved):q.answer.some(x=>Number(x)===Number(a.saved));
+ const a=r.items[i],ok=isMC(q)?q.answer.includes(a.saved):q.anyNonNegative?(/^-?\d+$/.test(a.saved)&&Number(a.saved)>=0):q.answer.some(x=>Number(x)===Number(a.saved));
  const status=q.dropped?'bonus':!a.saved?'skipped':ok?'correct':'wrong';
  return {...a,i,q,status,marks:({correct:4,wrong:-1,skipped:0,bonus:4})[status],slow:!q.dropped&&a.ms>limit*1000}
  });
@@ -401,7 +402,7 @@ function reviews(){
  const data=rows.filter(x=>matches(x,filter));
  $('#review').innerHTML=`<div class="filters">${Object.entries({all:'All',wrong:'Wrong',skipped:'Skipped',slow:'Slow',correct:'Correct',marked:'Flagged',bonus:'Dropped'}).map(([k,v])=>btn('filter:'+k,v+' · '+rows.filter(x=>matches(x,k)).length,k===filter?'primary':'')).join('')}</div>
  <section class="panel">${data.map(x=>`<details id="r${x.i}"><summary><b>Q${x.i+1}</b><div class="grow"><b>${esc(x.q.concept)}</b><div class="small">${esc(x.q.subject)} · ${esc(x.q.chapter)}</div></div>${x.flag?icon('flag'):''}<span class="small ${x.slow?'bad':''}">${x.slow?'Slow · ':''}${elapsed(x.ms)}</span><span class="pill ${x.status==='correct'?'ok':x.status==='wrong'?'bad':''}">${({wrong:'Wrong −1',skipped:'Skipped',bonus:'Dropped +4',correct:'Correct +4'})[x.status]}</span>${icon('down')}</summary><div class="work">${stem(x.q)}${choices(x.q,x.saved,true)}
- <div class="row wrap response"><span>Your answer <b>${esc(x.saved||'—')}</b></span><span>${x.q.dropped?'Full credit for everyone':'Accepted <b>'+esc(x.q.answer.join(' or '))+'</b>'}</span></div>
+ <div class="row wrap response"><span>Your answer <b>${esc(x.saved||'—')}</b></span><span>${x.q.dropped?'Full credit for everyone':'Accepted <b>'+esc(x.q.anyNonNegative?'Any non-negative integer':x.q.answer.join(' or '))+'</b>'}</span></div>
  <h3>${esc(x.q.concept)}</h3>
  ${window.formulas[x.q.topic]&&!x.q.steps.includes(window.formulas[x.q.topic].formula)?`<p class="formula">${format(window.formulas[x.q.topic].formula)}</p>`:''}
  <ol>${x.q.steps.map(st=>`<li>${format(st)}</li>`).join('')}</ol>
@@ -475,7 +476,7 @@ switch(cmd){
  case 'overview':{
  const pp=papers[i];
  show(esc(pp.title+' · '+pp.subtitle),`<p>${pp.minutes} minutes · English · ${pp.questions.length*4} marks</p><br><table style="width:100%"><tr><th>Subject</th><th>MCQ</th><th>Numerical</th></tr>${subjects(pp).map(s=>{const qs=pp.questions.filter(q=>q.subject===s);return `<tr><td>${esc(s)}</td><td>${qs.filter(isMC).length}</td><td>${qs.filter(q=>!isMC(q)).length}</td></tr>`}).join('')}</table><br><p>+4 correct · −1 incorrect · 0 unanswered</p>`,btn('intro:'+i,'Read instructions','primary'));break}
- case 'about':show('Paper notes',`<p>Independent English practice edition. The 23 January Shift 2 paper is typeset. The eight additional shifts use question and solution extracts from the supplied eSaral PDFs. Some lines are clipped in the source, and some explanations are brief.</p><p>24 January Shift 2 Q64 has restored choices and 28 January Shift 2 Q67 is reconstructed. Scores use practice keys with corrections for dropped and multi-answer items. See README.md for details.</p><p>Sign in to sync submitted attempts. Export backups from History. Paused attempts stay in this browser.</p>`,btn('close','Done','primary'));break;
+ case 'about':show('Paper notes',`<p>Independent English practice edition. The 23 January Shift 2 paper is typeset. The other January shifts and all nine April shifts use question and solution extracts from the supplied eSaral PDFs. Some lines are clipped in the source, and some explanations are brief.</p><p>24 January Shift 2 Q64 has restored choices and 28 January Shift 2 Q67 is reconstructed. Scores use practice keys with corrections for dropped and multi-answer items. See README.md for January details.</p><p>April scoring follows the NTA final key with one practice exception. On 2 April Shift 2, Q50 accepts both the value implied by the printed question and the NTA answer. Scoring notes appear after submission.</p><p>Sign in to sync submitted attempts. Export backups from History. Paused attempts stay in this browser.</p>`,btn('close','Done','primary'));break;
  case 'pause':run.paused=true;saveRun();pausedView();break;
  case 'continue':run.last=Date.now();run.paused=false;saveRun();exam();break;
  case 'go':go(i);break;

@@ -5,7 +5,7 @@ const elements={},handlers={},db=new Map(),document={querySelector(s){
 let now=1711111111111;
 const env={window:{papers:[],addEventListener(){}},Date:class extends Date {static now(){return now}},console,document,scrollTo(){},ResizeObserver:class {observe(){}disconnect(){}},setInterval(){},setTimeout(){},clearTimeout(){},localStorage:{get length(){return db.size},key(i){return Array.from(db.keys())[i]},getItem(k){return db.get(k)??null},setItem(k,v){db.set(k,v)},removeItem(k){db.delete(k)}},Blob,URL};
 const ctx=vm.createContext(env),run=s=>vm.runInContext(s,ctx);
-for(const f of ['jan23.js','bank.js','app.js'])run(fs.readFileSync(f,'utf8'));
+for(const f of ['jan23.js','bank.js','april26.js','app.js'])run(fs.readFileSync(f,'utf8'));
 function act(act){handlers.click({target:{closest:()=>({dataset:{act}})}})}
 function select(value){handlers.input({target:{name:'answer',value}})}
 const root=elements['#app'],dialog=elements['#modal'];
@@ -60,10 +60,10 @@ run('window.scans["212q1"]=true');act('start:1');assert.equal(run('run.index'),0
 console.log('PASS: 75 rendered questions, all five states, unsaved and cleared responses, incorrect/marked/slow, palette, timer, pause, persistence, backup restore, timeout, dropped and multi-key MCQs, 300/300, second paper isolation');
 
 act('pause');act('home');
-assert.equal(run('papers.length'),9);assert.equal(run('Object.keys(window.formulas).length'),86);
-assert.equal(run('papers.flatMap(x=>x.questions).filter(q=>q.dropped).length'),9);
+assert.equal(run('papers.length'),18);assert.equal(run('Object.keys(window.formulas).length'),86);
+assert.equal(run('papers.flatMap(x=>x.questions).filter(q=>q.dropped).length'),10);
 assert.equal(document.documentElement.className,'dark');act('theme');assert.equal(document.documentElement.className,'light');act('theme');
-for(let index=1;index<9;index++){
+for(let index=1;index<18;index++){
  const pp=run(`papers[${index}]`);
  const filename='scans'+pp.code+'.js';assert.equal(pp.questions.length,75);
  document.head={appendChild(el){assert.equal(el.src,filename);run(fs.readFileSync(el.src,'utf8'));el.onload()}};
@@ -87,14 +87,23 @@ for(let index=1;index<9;index++){
  act('finish');assert.equal(run('run.total'),300);
  assert.equal(run('run.used'),150000);act('home');
 }
+for(const [code,n,values] of Object.entries({
+ '422':[50,{'15':4,'60':4,'30':-1}], '441':[36,{'':4,'B':4}], '451':[25,{'':0,'0':4,'12':4,'-1':-1}],
+ '452':[57,{B:4,C:-1}], '462':[45,{A:4,C:4,B:-1}], '482':[64,{C:4,B:-1}]
+}).map(([c,[n,v]])=>[c,n,v])){
+ for(const [saved,expected] of Object.entries(values)){
+ const actual=run(`score({questions:[papers.find(x=>x.code==='${code}').questions[${n-1}]]},{items:[{saved:${JSON.stringify(saved)},ms:0}]}).total`);
+ assert.equal(actual,expected);
+ }
+}
 act('tab:revision');assert.match(elements['#revision'].innerHTML,/Errors · 1/);act('rev:formula');
 assert.match(elements['#revision'].innerHTML,/Formulas · 86/);
 handlers.input({target:{id:'find',value:'Young'}});assert.match(elements['#revision'].innerHTML,/Young/i);
 handlers.input({target:{id:'find',value:''}});act('rev:concepts');
 const cmd=elements['#revision'].innerHTML.match(/data-act="(study:[^"]+)"/)[1];
 act(cmd);assert.equal(run('viewState'),'report');act('tab:history');
-assert.equal(run('historyList.length'),11);
-console.log('PASS: nine complete papers, 675 slots, WebP headers, score keys, topic index, revision drilldown and theme switching.');
+assert.equal(run('historyList.length'),20);
+console.log('PASS: 18 complete papers, 1350 slots, WebP headers, score keys, topic index, revision drilldown and theme switching.');
 const remote=new Map();env.remote=remote;
 run(`client={from(table){return {
  select(){return this},eq(k,id){this.id=id;return this},order(){return this},
@@ -103,10 +112,10 @@ run(`client={from(table){return {
 }}}`);
 const login=async id=>{run('changeUser("SIGNED_IN",{user:{id:"'+id+'"}})');await run('syncJob?.promise')};
 await login('test1');assert.equal(run('historyList.length'),0);assert.equal(remote.size,0);
-act('copyguest');await run('syncJob?.promise');assert.equal(remote.size,11);
+act('copyguest');await run('syncJob?.promise');assert.equal(remote.size,20);
 await login('test2');assert.equal(run('historyList.length'),0);
-run('changeUser("SIGNED_OUT",null)');assert.equal(run('historyList.length'),11);
-db.clear();await login('test1');assert.equal(run('historyList.length'),11);assert.equal(remote.size,11);
+run('changeUser("SIGNED_OUT",null)');assert.equal(run('historyList.length'),20);
+db.clear();await login('test1');assert.equal(run('historyList.length'),20);assert.equal(remote.size,20);
 console.log('PASS: simulated sync, explicit guest migration, account isolation, clean local storage restore and deduplication.');
 
 })().catch(e=>{console.error(e);process.exit(1)})
