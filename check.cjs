@@ -66,9 +66,16 @@ assert.equal(document.documentElement.className,'dark');act('theme');assert.equa
 for(let index=1;index<18;index++){
  const pp=run(`papers[${index}]`);
  const filename='scans'+pp.code+'.js';assert.equal(pp.questions.length,75);
- document.head={appendChild(el){assert.equal(el.src,filename);run(fs.readFileSync(el.src,'utf8'));el.onload()}};
+ document.head={appendChild(el){assert.ok([filename,'fixed'+pp.code+'.js'].includes(el.src));run(fs.readFileSync(el.src,'utf8'));el.onload()}};
  run(`delete window.scans["${pp.code}q1"];localStorage.removeItem(storeKey+activeKey(papers[${index}]))`);
- await run(`launch(${index})`);assert.equal(run('viewState'),'exam');
+ await run(`launch(${index})`);
+ const fixed=env.window.testroomFixes[pp.code];
+ assert.ok(Object.keys(fixed).length);
+ for(const [id,src] of Object.entries(fixed)){
+  assert.ok(pp.questions.some(q=>q.scan===id),id);
+  assert.ok(env.window.scans[id]===src,id);
+ }
+ assert.equal(run('viewState'),'exam');
  act('all');assert.doesNotMatch(dialog.innerHTML,/option correct|class="ok"|Solution|Steps|Accepted |Dropped|data-scan="\d{3}s/);act('close');
  for(let j=0;j<75;j++){
  const q=pp.questions[j];assert.equal(run('run.index'),j);
@@ -98,6 +105,14 @@ for(const [code,n,values] of Object.entries({
 }
 act('tab:revision');assert.match(elements['#revision'].innerHTML,/Errors · 1/);act('rev:formula');
 assert.match(elements['#revision'].innerHTML,/Formulas · 86/);
+const rules=run("Object.values(window.formulas).map(f=>format(f.formula.replaceAll(' • ','~'))).join('')");
+assert.equal((rules.match(/class="fr"/g)||[]).length,170);
+assert.ok(rules.includes('<span>Σfx</span><span>Σf</span>'));
+assert.doesNotMatch(rules.replace(/<[^>]+>/g,''),/[⟦⟧¦/]/);
+assert.match(elements['#revision'].innerHTML,/class="fr"/);
+const disc=run("stem(papers.find(x=>x.code==='281').questions[32])");
+assert.ok(disc.includes('data:image/jpeg')&&disc.includes('rad s⁻²')&&!disc.includes('{pic}'));
+console.log('PASS: replacement scans applied, question diagram and 170 fractions across 86 topics');
 handlers.input({target:{id:'find',value:'Young'}});assert.match(elements['#revision'].innerHTML,/Young/i);
 handlers.input({target:{id:'find',value:''}});act('rev:concepts');
 const cmd=elements['#revision'].innerHTML.match(/data-act="(study:[^"]+)"/)[1];
